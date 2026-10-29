@@ -27,6 +27,12 @@
 - `examples/grep` adds `-v`, `-n`, `-o`, `--[no-]filename`, and the output
   modes `-c`, `-l` and `-q`, one at a time, under option headings and with
   a closing paragraph on its exit status; its laws cover each.
+- An app built to JS starts about 10 ms sooner under Bun when its output
+  goes to a file or a pipe (argbench's typical argv: 42 to 32 ms). `Run.main`
+  and `Run.planned` ask the new `Sys.has_env` whether a variable is set
+  before reading it, since the runtime takes about 6 ms to fail the first
+  `IO.get_env` on an unset name. `Sys.isatty` and `Sys.columns` load Bun's
+  `tty` module only for a character device, sparing its 3.5 ms.
 
 ## 0.2.0.0
 

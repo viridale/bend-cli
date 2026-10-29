@@ -18,6 +18,11 @@ def Sys.columns(fd: U32) -> IO(U32):
   import "./sys.c"
   import "./sys.js"
 
+# 1 if the variable name is set, else 0.
+def Sys.has_env(name: String) -> IO(U32):
+  import "./sys.c"
+  import "./sys.js"
+
 def exit_when(zero: Bool, code: U32) -> IO(Unit):
   match zero:
     case True{}: IO.pure(Unit, Unit{})
@@ -68,15 +73,25 @@ def var_found(name: String,
     case Done{value}: [Cli.Var{name, value}]
     case Fail{e}: []
 
-# Each set variable among names, in order.
+def var_read(set: Bool, +name: String) -> IO(List<&2, Cli.Var>):
+  match set:
+    case False{}: IO.pure(List<&2, Cli.Var>, [])
+    case True{}:
+      do IO<List<&2, Cli.Var>>:
+        got : Result<&1, &1, U32 & String, String> <- IO.get_env(name)
+        return var_found(name, got)
+
+# Each set variable among names, in order. Sys.has_env tests first, since
+# IO.get_env's failure on an unset name costs about 6 ms under Bun.
 def read_vars(names: List<&2, String>) -> IO(List<&2, Cli.Var>):
   match names:
     case Nil{}: IO.pure(List<&2, Cli.Var>, [])
     case +name <> tail:
       do IO<List<&2, Cli.Var>>:
-        got : Result<&1, &1, U32 & String, String> <- IO.get_env(name)
+        set : U32 <- Sys.has_env(name)
+        found : List<&2, Cli.Var> <- var_read(U32.is_eq(set, 1), name)
         rest : List<&2, Cli.Var> <- read_vars(tail)
-        return List.append(&2, Cli.Var, var_found(name, got), rest)
+        return List.append(&2, Cli.Var, found, rest)
 
 # §7.3: the variables c reads, whether stdout and stderr are TTYs, and their
 # columns; Cli.probe decides the rest.
