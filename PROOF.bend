@@ -2762,6 +2762,58 @@ def contains_cons(+x: String, t: List<&2, String>, +q: String) ->
       == List.contains(~String, ~String.eq, x <> t, q) : Bool}:
   any_if_or(String.eq(x, q), List.contains(~String, ~String.eq, t, q))
 
+# P18 text: String.eq is String.order's result at EQ, which a mismatched
+# char fixes, as it fixes same_go's flag at False.
+def same_go_false(a: String, b: String) ->
+    {Cli.same_go(a, b, False{}) == False{} : Bool}:
+  match a b:
+    case SNil{} SNil{}: {==}
+    case SNil{} SCon{h, t}: {==}
+    case SCon{h, t} SNil{}: {==}
+    case SCon{x, xt} SCon{y, yt}: {==}
+
+def order_lt(a: String, b: String) ->
+    {LT{} == String.order.go(a, b, LT{}) : Cmp}:
+  match a b:
+    case SNil{} SNil{}: {==}
+    case SNil{} SCon{h, t}: {==}
+    case SCon{h, t} SNil{}: {==}
+    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
+
+def order_gt(a: String, b: String) ->
+    {GT{} == String.order.go(a, b, GT{}) : Cmp}:
+  match a b:
+    case SNil{} SNil{}: {==}
+    case SNil{} SCon{h, t}: {==}
+    case SCon{h, t} SNil{}: {==}
+    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
+
+def text_step(+xt: String, +yt: String, c: Cmp) ->
+    {Cli.same_go(xt, yt, True{}) == String.eq(xt, yt) : Bool} ->
+    {Cli.same_go(xt, yt, Cmp.is_eq(c))
+      == Cmp.is_eq(String.order.go(xt, yt, c)) : Bool}:
+  match c:
+    case LT{}:
+      ih =>
+        %order_lt(xt, yt) :
+          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
+        same_go_false(xt, yt)
+    case EQ{}: ih => ih
+    case GT{}:
+      ih =>
+        %order_gt(xt, yt) :
+          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
+        same_go_false(xt, yt)
+
+def same_text_eq(a: String, b: String) ->
+    {Cli.same_text(a, b) == String.eq(a, b) : Bool}:
+  match a b:
+    case SNil{} SNil{}: {==}
+    case SNil{} SCon{h, t}: {==}
+    case SCon{h, t} SNil{}: {==}
+    case SCon{Chr{+p}, +xt} SCon{Chr{+q}, +yt}:
+      text_step(xt, yt, U32.cmp(p, q), same_text_eq(xt, yt))
+
 def p9_before(pre: List<&2, String>, q: List<&2, String>,
     +post: List<&2, String>, mode: Cli.Mode,
     clear: {False{} == List.contains(~String, ~String.eq, q, "--") : Bool},
@@ -3388,56 +3440,8 @@ def Laws.g_check_route_words():
 # wildcard arm leaves its head refined away from the named ones, which does
 # not reduce.
 
-# P18 text: String.eq is String.order's result at EQ, which a mismatched
-# char fixes, as it fixes same_go's flag at False.
-def same_go_false(a: String, b: String) ->
-    {Cli.same_go(a, b, False{}) == False{} : Bool}:
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{x, xt} SCon{y, yt}: {==}
-
-def order_lt(a: String, b: String) ->
-    {LT{} == String.order.go(a, b, LT{}) : Cmp}:
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
-
-def order_gt(a: String, b: String) ->
-    {GT{} == String.order.go(a, b, GT{}) : Cmp}:
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
-
-def text_step(+xt: String, +yt: String, c: Cmp) ->
-    {Cli.same_go(xt, yt, True{}) == String.eq(xt, yt) : Bool} ->
-    {Cli.same_go(xt, yt, Cmp.is_eq(c))
-      == Cmp.is_eq(String.order.go(xt, yt, c)) : Bool}:
-  match c:
-    case LT{}:
-      ih =>
-        %order_lt(xt, yt) :
-          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
-        same_go_false(xt, yt)
-    case EQ{}: ih => ih
-    case GT{}:
-      ih =>
-        %order_gt(xt, yt) :
-          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
-        same_go_false(xt, yt)
-
 def Laws.p18_text(a, b):
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{+p}, +xt} SCon{Chr{+q}, +yt}:
-      text_step(xt, yt, U32.cmp(p, q), Laws.p18_text(xt, yt))
+  same_text_eq(a, b)
 
 # P18 key: each walk below runs from the lookup's found so far, which stays
 # once it is Some, and is the found so far or else the reference over the
@@ -6639,6 +6643,15 @@ def choose_none(found: Maybe<&2, List<&2, String>>, +opt: Bool,
         false_true_absurd(es))
     case Some{values}: choose_list(values, opt, keys, attrs, id, ey)
 
+def choice_none_true(c: Bool, -values: List<&2, String>,
+    e: {Cli.choice_reason_if(c, values) == None{} : Maybe<&2, String>}) ->
+    {c == True{} : Bool}:
+  match c:
+    case True{}: {==}
+    case False{}:
+      Empty.absurd({False{} == True{} : Bool},
+        why_some_absurd(Cli.choices_reason(values), e))
+
 def choice_in(found: Maybe<&2, List<&2, String>>, +keys: List<&2, String>,
     +id: String, +value: String,
     es: {Maybe.is_some(&2, List<&2, String>, found) == True{} : Bool},
@@ -6651,8 +6664,8 @@ def choice_in(found: Maybe<&2, List<&2, String>>, +keys: List<&2, String>,
         : Bool}, false_true_absurd(es))
     case Some{+values}:
       contains_trans(values, keys, value,
-        pick_none_true(List.contains(~String, ~String.eq, values, value),
-          Cli.choices_reason(values), ec),
+        choice_none_true(List.contains(~String, ~String.eq, values, value),
+          values, ec),
         all_keys(values, keys, id, ey))
 
 def choose_def(found: Maybe<&2, Char>, +many: Bool, +opt: Bool,
@@ -8322,21 +8335,21 @@ def choice_bad_none(values: List<&2, String>, +t: Maybe<&2, Cli.ValueType>,
       Empty.absurd({Cli.choice_bad(value <> tail, t, None{}) == None{}
         : Maybe<&2, Cli.Bad>}, bad_some_absurd(hit, e))
 
-def fine_one(r: Maybe<&2, String>, c: Bool, -why: String,
+def fine_one(r: Maybe<&2, String>, c: Bool, -values: List<&2, String>,
     er: {r == None{} : Maybe<&2, String>}, ec: {c == True{} : Bool}) ->
-    {no_why(Cli.first_reason(r, Bool.pick(Maybe<&2, String>, c, None{},
-      Some{why}))) == True{} : Bool}:
+    {no_why(Cli.first_reason(r, Cli.choice_reason_if(c, values))) == True{}
+      : Bool}:
   match r:
     case None{}:
       match c:
         case True{}: {==}
         case False{}:
           Empty.absurd({no_why(Cli.first_reason(None{},
-            Bool.pick(Maybe<&2, String>, False{}, None{}, Some{why})))
+            Cli.choice_reason_if(False{}, values)))
             == True{} : Bool}, false_true_absurd(ec))
     case Some{w}:
       Empty.absurd({no_why(Cli.first_reason(Some{w},
-        Bool.pick(Maybe<&2, String>, c, None{}, Some{why}))) == True{}
+        Cli.choice_reason_if(c, values))) == True{}
         : Bool}, why_some_absurd(w, er))
 
 # Each of ws, all one_of values the type accepts, is fine.
@@ -8352,7 +8365,7 @@ def tail_fine(ws: List<&2, String>, +values: List<&2, String>,
         Cli.choice_reason(Some{values}, w))), all_fine(rest, Some{values}, t),
         fine_one(Cli.reason_from_type(t, w),
           List.contains(~String, ~String.eq, values, w),
-          Cli.choices_reason(values),
+          values,
           bad_value_none(Cli.reason_from_type(t, w), w,
             choice_bad_acc(rest, t,
               Cli.bad_value(Cli.reason_from_type(t, w), w), ct)),
@@ -9039,10 +9052,7 @@ def g_flag(g: Cli.Gather) -> Bool:
         Bool.or(Bool.not(seen), Laws.read_one(values)))
 
 def g_count(g: Cli.Gather) -> Bool:
-  match g:
-    case Cli.Gather{seen, +values, count}:
-      Bool.and(Laws.read_counts(values),
-        Bool.or(Bool.not(seen), Laws.read_one(values)))
+  True{}
 
 def g_many(g: Cli.Gather, many: Bool, +attrs: List<&2, Cli.Item>) -> Bool:
   match g:
@@ -9166,11 +9176,7 @@ def flag_hit(b: Bool, kind: Cli.UsageKind, +attrs: List<&2, Cli.Item>,
     case False{}: ok
 
 def count_g(g: Cli.Gather) -> {g_count(Cli.gather_count(g)) == True{} : Bool}:
-  match g:
-    case Cli.Gather{seen, values, +count}:
-      and_true(Bool.and(cnt_ok(Nat.show(Nat.add(count, 1n))), True{}), True{},
-        and_true(cnt_ok(Nat.show(Nat.add(count, 1n))), True{},
-          show_ok(Nat.add(count, 1n)), {==}), {==})
+  {==}
 
 def count_step(kind: Cli.UsageKind, +attrs: List<&2, Cli.Item>,
     g: Cli.Gather, e: {Cli.kind_count(kind) == True{} : Bool}) ->
@@ -9383,35 +9389,50 @@ def many_seen(found: Maybe<&2, Char>, +many: Bool, +attrs: List<&2, Cli.Item>,
 
 # An option the argv names: the values gather kept, split at its delimiter.
 def seen_good(kind: Cli.UsageKind, +attrs: List<&2, Cli.Item>,
-    +values: List<&2, String>, -count: Nat,
-    +ok: {gib(kind, attrs, Cli.Gather{True{}, values, count}) == True{} : Bool},
+    +values: List<&2, String>, +count: Nat,
+    +ok: {gib(kind, attrs, Cli.Gather{True{}, List.reverse(&2, String, values),
+      count}) == True{} : Bool},
     okl: DelimOk(Cli.find_delim(attrs), kind),
     np: {Cli.kind_pos(kind) == False{} : Bool}) ->
-    {fgood(kind, attrs, Cli.apply_delim(Cli.find_delim(attrs), values))
-      == True{} : Bool}:
+    {fgood(kind, attrs,
+      Cli.apply_delim(Cli.find_delim(attrs),
+        Cli.gather_values(kind, values, count))) == True{} : Bool}:
   match kind:
-    case Cli.FlagKind{}: flag_seen(Cli.find_delim(attrs), attrs, values, ok, okl)
+    case Cli.FlagKind{}:
+      flag_seen(Cli.find_delim(attrs), attrs,
+        List.reverse(&2, String, values), ok, okl)
     case Cli.CountKind{}:
-      count_seen(Cli.find_delim(attrs), attrs, values, ok, okl)
+      count_seen(Cli.find_delim(attrs), attrs, [Nat.show(count)],
+        and_true(Laws.read_counts([Nat.show(count)]), True{},
+          and_true(cnt_ok(Nat.show(count)), True{}, show_ok(count), {==}),
+          {==}), okl)
     case Cli.NegatableKind{}:
-      neg_seen(Cli.find_delim(attrs), attrs, values, ok, okl)
+      neg_seen(Cli.find_delim(attrs), attrs,
+        List.reverse(&2, String, values), ok, okl)
     case Cli.OptionKind{+many}:
-      many_seen(Cli.find_delim(attrs), many, attrs, values,
-        and_left(allv(values, Cli.find_delim(attrs), attrs),
-          Bool.or(many, Laws.read_one(values)), ok),
-        and_right(allv(values, Cli.find_delim(attrs), attrs),
-          Bool.or(many, Laws.read_one(values)), ok),
+      many_seen(Cli.find_delim(attrs), many, attrs,
+        List.reverse(&2, String, values),
+        and_left(allv(List.reverse(&2, String, values),
+          Cli.find_delim(attrs), attrs),
+          Bool.or(many, Laws.read_one(List.reverse(&2, String, values))), ok),
+        and_right(allv(List.reverse(&2, String, values),
+          Cli.find_delim(attrs), attrs),
+          Bool.or(many, Laws.read_one(List.reverse(&2, String, values))), ok),
         delim_many(Cli.find_delim(attrs), Cli.OptionKind{many}, okl))
     case Cli.BareOptionKind{}:
-      many_seen(Cli.find_delim(attrs), False{}, attrs, values,
-        and_left(allv(values, Cli.find_delim(attrs), attrs),
-          Laws.read_one(values), ok),
-        and_right(allv(values, Cli.find_delim(attrs), attrs),
-          Laws.read_one(values), ok),
+      many_seen(Cli.find_delim(attrs), False{}, attrs,
+        List.reverse(&2, String, values),
+        and_left(allv(List.reverse(&2, String, values),
+          Cli.find_delim(attrs), attrs),
+          Laws.read_one(List.reverse(&2, String, values)), ok),
+        and_right(allv(List.reverse(&2, String, values),
+          Cli.find_delim(attrs), attrs),
+          Laws.read_one(List.reverse(&2, String, values)), ok),
         delim_many(Cli.find_delim(attrs), Cli.BareOptionKind{}, okl))
     case Cli.PosKind{required, many}:
       Empty.absurd({fgood(Cli.PosKind{required, many}, attrs,
-        Cli.apply_delim(Cli.find_delim(attrs), values)) == True{} : Bool},
+        Cli.apply_delim(Cli.find_delim(attrs),
+          List.reverse(&2, String, values))) == True{} : Bool},
         true_false_absurd(np))
 
 # allv holds of xs reversed onto acc when it holds of both.
@@ -9477,11 +9498,7 @@ def rev_gib(kind: Cli.UsageKind, +attrs: List<&2, Cli.Item>,
         Laws.read_one(values), ok)) :
         {g_flag(Cli.Gather{True{}, _, count}) == True{} : Bool}
       ok
-    case Cli.CountKind{}:
-      %one_rev(values, and_right(Laws.read_counts(values),
-        Laws.read_one(values), ok)) :
-        {g_count(Cli.Gather{True{}, _, count}) == True{} : Bool}
-      ok
+    case Cli.CountKind{}: {==}
     case Cli.NegatableKind{}:
       %one_rev(values, and_right(Laws.read_flags(values),
         Laws.read_one(values), ok)) :
@@ -12208,15 +12225,18 @@ def vr_inv(found: Maybe<&2, Cli.Bad>, state: Cli.ScanState, x: Cli.ArgInfo,
 
 # A value for an arg the scope finds, which takes a value, keeps the
 # invariant.
-def value_inv(state: Cli.ScanState, +q: String, +x: Cli.ArgInfo, -pol: Bool,
+def value_inv(state: Cli.ScanState, +q: String, x: Cli.ArgInfo, -pol: Bool,
     +v: String, -items0: List<&2, Cli.Item>, +id: String,
     ef: {Cli.find_option_scope(Cli.scan_state_scope(state), q)
       == Some{Cli.OptFound{x, pol}} : Maybe<&2, Cli.OptFound>},
     kv: {Cli.kind_valued(Cli.info_kind(x)) == True{} : Bool},
     inv: SInv(state, items0, id)) ->
     SInv(Cli.scan_value(state, x, v), items0, id):
-  vr_inv(Cli.value_bad(Cli.info_attrs(x), v), state, x, q, pol, v, items0,
-    id, {==}, ef, kv, inv)
+  match x:
+    case Cli.ArgInfo{+xi, +xu, +xs, +xl, +xk, +xa}:
+      vr_inv(Cli.value_bad(xa, v), state,
+        Cli.ArgInfo{xi, xu, xs, xl, xk, xa}, q, pol, v, items0,
+        id, {==}, ef, kv, inv)
 
 def so_inv(attached: Maybe<&2, String>, +state: Cli.ScanState,
     +x: Cli.ArgInfo, -pol: Bool, +e: Cli.ScanEvent, +q: String,
@@ -13226,7 +13246,7 @@ def tc_inv(kind: Cli.TokenClass, +token: String, +state: Cli.ScanState,
     case Cli.LongToken{}: long_inv(token, state, items0, id, inv)
     case Cli.DashToken{}: dash_inv(token, state, items0, id, inv)
     case Cli.WordToken{}:
-      nc_inv(Cli.scope_has_sub(Cli.scan_state_scope(state)), token, state,
+      nc_inv(Cli.scan_state_has_sub(state), token, state,
         items0, id, inv)
 
 def open_inv(dash: Bool, +state: Cli.ScanState, +token: String,
@@ -13293,12 +13313,26 @@ def fr_inv(allowed: Bool, +state: Cli.ScanState, +info: Cli.ArgInfo,
         items0, id, err_inv(state, Cli.E03{Cli.arg_display(info)}, items0, id,
           inv))
 
-def fetch_inv(+state: Cli.ScanState, +info: Cli.ArgInfo, +token: String,
+def fc_fetch_inv(dash: Bool, +state: Cli.ScanState, +info: Cli.ArgInfo,
+    +token: String, -items0: List<&2, Cli.Item>, +id: String,
+    inv: SInv(state, items0, id), fi: FInv(state, info)) ->
+    MInv(Cli.scan_fetch_case(dash, state, info, token), items0, id):
+  match dash:
+    case False{}:
+      match fi:
+        case (+q, (pol, (ef, kv))):
+          settle_inv(Cli.scan_value(state, info, token), items0, id,
+            value_inv(state, q, info, pol, token, items0, id, ef, kv, inv))
+    case True{}:
+      fr_inv(Cli.fetch_dash_allowed(Cli.scan_state_scope(state), info, token),
+        state, info, token, items0, id, inv, fi)
+
+def fetch_inv(state: Cli.ScanState, info: Cli.ArgInfo, +token: String,
     -items0: List<&2, Cli.Item>, +id: String, inv: SInv(state, items0, id),
     fi: FInv(state, info)) ->
     MInv(Cli.scan_fetch(state, info, token), items0, id):
-  fr_inv(Cli.fetch_allowed(Cli.scan_state_scope(state), info, token), state,
-    info, token, items0, id, inv, fi)
+  fc_fetch_inv(Cli.starts_with_dash(token), state, info, token, items0, id,
+    inv, fi)
 
 # Every mode the scan reaches keeps the invariant.
 def go_inv(tokens: List<&2, String>, mode: Cli.Mode,
@@ -13319,8 +13353,8 @@ def go_inv(tokens: List<&2, String>, mode: Cli.Mode,
           ext_inv(state, name, token <> rest, items0, id, inv)
         case Cli.Open{+state}:
           go_inv(rest, Cli.scan_open(String.eq(token, "--"), state, token),
-            items0, id, open_inv(String.eq(token, "--"), state, token, items0,
-              id, inv))
+            items0, id, open_inv(String.eq(token, "--"), state, token,
+              items0, id, inv))
         case Cli.Fetch{+state, +info}:
           match inv:
             case (si, fi):
@@ -13624,7 +13658,7 @@ def red_nk(found: Maybe<&2, Cli.EnvValue>, +info: Cli.ArgInfo, +id: String,
     case None{}: rd_nk(Cli.info_default(info), info, id, ec)
 
 def rag_nk_seen(seen: Bool, -values: List<&2, String>, -count: Nat,
-    +info: Cli.ArgInfo, h: Cli.Host, +id: String,
+    info: Cli.ArgInfo, h: Cli.Host, +id: String,
     ec: {String.eq(Cli.info_id(info), id) == False{} : Bool}) ->
     NK(Cli.resolve_argv_gather(Cli.Gather{seen, values, count}, info, h),
       id):
@@ -13633,20 +13667,27 @@ def rag_nk_seen(seen: Bool, -values: List<&2, String>, -count: Nat,
       match info:
         case Cli.ArgInfo{k, u, s, l, kind, attrs}:
           one_nk(k, Cli.apply_delim(Cli.find_delim(attrs),
-            List.reverse(&2, String, values)), Cli.Argv{}, id, ec)
-    case False{}: red_nk(Cli.host_env(h, Cli.info_envs(info)), info, id, ec)
+            Cli.gather_values(kind, values, count)), Cli.Argv{}, id, ec)
+    case False{}:
+      match info:
+        case Cli.ArgInfo{k, u, s, l, kind, +attrs}:
+          red_nk(Cli.host_env(h, Cli.find_envs(attrs)),
+            Cli.ArgInfo{k, u, s, l, kind, attrs}, id, ec)
 
-def rag_nk(g: Cli.Gather, +info: Cli.ArgInfo, h: Cli.Host, +id: String,
+def rag_nk(g: Cli.Gather, info: Cli.ArgInfo, h: Cli.Host, +id: String,
     ec: {String.eq(Cli.info_id(info), id) == False{} : Bool}) ->
     NK(Cli.resolve_argv_gather(g, info, h), id):
   match g:
     case Cli.Gather{seen, values, count}:
       rag_nk_seen(seen, values, count, info, h, id, ec)
 
-def rf_nk(+info: Cli.ArgInfo, events: List<&2, Cli.ScanEvent>, h: Cli.Host,
+def rf_nk(info: Cli.ArgInfo, +events: List<&2, Cli.ScanEvent>, h: Cli.Host,
     +id: String, ec: {String.eq(Cli.info_id(info), id) == False{} : Bool}) ->
     NK(Cli.resolve_option(info, events, h), id):
-  rag_nk(Cli.gather_arg(events, info), info, h, id, ec)
+  match info:
+    case Cli.ArgInfo{+k, u, s, l, +kind, attrs}:
+      rag_nk(Cli.gather_hit(Cli.has_event(events, k, False{}), events, k,
+        kind), Cli.ArgInfo{k, u, s, l, kind, attrs}, h, id, ec)
 
 def pvr_nk(found: Maybe<&2, Cli.Bad>, info: Cli.ArgInfo,
     -values: List<&2, String>, +id: String,
@@ -13659,16 +13700,17 @@ def pvr_nk(found: Maybe<&2, Cli.Bad>, info: Cli.ArgInfo,
         case Cli.ArgInfo{k, u, s, l, kind, attrs}:
           one_nk(k, values, Cli.Argv{}, id, ec)
 
-def rp_nk(+info: Cli.ArgInfo, values: List<&2, String>, h: Cli.Host,
+def rp_nk(info: Cli.ArgInfo, values: List<&2, String>, h: Cli.Host,
     +id: String, ec: {String.eq(Cli.info_id(info), id) == False{} : Bool}) ->
     NK(Cli.resolve_pos(info, values, h), id):
-  match values:
-    case Nil{}: red_nk(Cli.host_env(h, Cli.info_envs(info)), info, id, ec)
-    case +v <> +vs:
-      pvr_nk(Cli.first_bad(Cli.apply_delim(Cli.find_delim(
-        Cli.info_attrs(info)), v <> vs), Cli.info_attrs(info)), info,
-        Cli.apply_delim(Cli.find_delim(Cli.info_attrs(info)), v <> vs), id,
-        ec)
+  match info values:
+    case Cli.ArgInfo{k, u, s, l, kind, +attrs} Nil{}:
+      red_nk(Cli.host_env(h, Cli.find_envs(attrs)),
+        Cli.ArgInfo{k, u, s, l, kind, attrs}, id, ec)
+    case Cli.ArgInfo{k, u, s, l, kind, +attrs} +v <> +vs:
+      pvr_nk(Cli.first_bad(Cli.apply_delim(Cli.find_delim(attrs),
+        v <> vs), attrs), Cli.ArgInfo{k, u, s, l, kind, attrs},
+        Cli.apply_delim(Cli.find_delim(attrs), v <> vs), id, ec)
 
 # The judged arg's own build: a default with no field is no default, and a
 # value from env, a default or the argv is one fgood accepts.
@@ -13713,7 +13755,7 @@ def red_pg(found: Maybe<&2, Cli.EnvValue>, +id: String, -u: String,
     case None{}:
       rd_pg(Cli.find_default(attrs), id, u, s, l, kind, attrs, okd, okl, {==})
 
-def rag_seen(seen: Bool, +values: List<&2, String>, -count: Nat, +id: String,
+def rag_seen(seen: Bool, +values: List<&2, String>, +count: Nat, +id: String,
     -u: String, -s: String, -l: String, +kind: Cli.UsageKind,
     +attrs: List<&2, Cli.Item>, h: Cli.Host,
     ok: {gib(kind, attrs, Cli.Gather{seen, values, count}) == True{} : Bool},
@@ -13725,8 +13767,8 @@ def rag_seen(seen: Bool, +values: List<&2, String>, -count: Nat, +id: String,
   match seen:
     case True{}:
       one_ow(id, Cli.apply_delim(Cli.find_delim(attrs),
-        List.reverse(&2, String, values)), Cli.Argv{}, kind, attrs,
-        seen_good(kind, attrs, List.reverse(&2, String, values), count,
+        Cli.gather_values(kind, values, count)), Cli.Argv{}, kind, attrs,
+        seen_good(kind, attrs, values, count,
           rev_gib(kind, attrs, values, count, ok), okl, np))
     case False{}:
       red_pg(Cli.host_env(h, Cli.find_envs(attrs)), id, u, s, l, kind, attrs,
@@ -13745,6 +13787,25 @@ def rag_pg(g: Cli.Gather, +id: String, -u: String, -s: String, -l: String,
       rag_seen(seen, values, count, id, u, s, l, kind, attrs, h, ok, okd, okl,
         np)
 
+def ro_pg(hit: Bool, +events: List<&2, Cli.ScanEvent>, +id: String,
+    -u: String, -s: String, -l: String, +kind: Cli.UsageKind,
+    +attrs: List<&2, Cli.Item>, h: Cli.Host,
+    ev: {evs_ok(events, kind, attrs, id) == True{} : Bool},
+    okd: DefaultOk(Cli.find_default(attrs), kind, attrs),
+    okl: DelimOk(Cli.find_delim(attrs), kind),
+    np: {Cli.kind_pos(kind) == False{} : Bool}) ->
+    OW(Cli.resolve_argv_gather(Cli.gather_hit(hit, events, id, kind),
+      Cli.ArgInfo{id, u, s, l, kind, attrs}, h), id, kind, attrs):
+  match hit:
+    case True{}:
+      rag_pg(Cli.gather_events(events, id, kind, Cli.Gather{False{}, [], 0n}),
+        id, u, s, l, kind, attrs, h, gather_all(events, id, kind, attrs,
+          Cli.Gather{False{}, [], 0n}, gather_init(kind, attrs), ev), okd,
+        okl, np)
+    case False{}:
+      red_pg(Cli.host_env(h, Cli.find_envs(attrs)), id, u, s, l, kind, attrs,
+        okd, okl)
+
 # An option of id, which every event accepts, builds a field fgood accepts.
 def opt_pg(+events: List<&2, Cli.ScanEvent>, +id: String, -u: String,
     -s: String, -l: String, +kind: Cli.UsageKind, +attrs: List<&2, Cli.Item>,
@@ -13754,9 +13815,8 @@ def opt_pg(+events: List<&2, Cli.ScanEvent>, +id: String, -u: String,
     np: {Cli.kind_pos(kind) == False{} : Bool}) ->
     OW(Cli.resolve_option(Cli.ArgInfo{id, u, s, l, kind, attrs}, events, h),
       id, kind, attrs):
-  rag_pg(Cli.gather_events(events, id, kind, Cli.Gather{False{}, [], 0n}), id,
-    u, s, l, kind, attrs, h, gather_all(events, id, kind, attrs,
-      Cli.Gather{False{}, [], 0n}, gather_init(kind, attrs), ev), okd, okl, np)
+  ro_pg(Cli.has_event(events, id, False{}), events, id, u, s, l, kind, attrs,
+    h, ev, okd, okl, np)
 
 def pos_fgood(-req: Bool, +many: Bool, +attrs: List<&2, Cli.Item>,
     +values: List<&2, String>,
@@ -14469,12 +14529,13 @@ def sapp_nil_right(a: List<&2, String>, -b: List<&2, String>,
       Empty.absurd({b == Nil{} : List<&2, String>},
         slist_cons_absurd(h, List.append(&2, String, t, b), e))
 
-def ma_off(arm: Bool, -d: String,
-    e: {Bool.pick(List<&2, String>, arm, [d], []) == Nil{}
+def ma_off(arm: Bool, -info: Cli.ArgInfo,
+    e: {Cli.missing_arg_if(arm, info) == Nil{}
       : List<&2, String>}) -> {arm == False{} : Bool}:
   match arm:
     case True{}:
-      Empty.absurd({True{} == False{} : Bool}, slist_cons_absurd(d, Nil{}, e))
+      Empty.absurd({True{} == False{} : Bool},
+        slist_cons_absurd(Cli.arg_display(info), Nil{}, e))
     case False{}: {==}
 
 def mi_c(c: Bool, +info: Cli.ArgInfo, +tail: List<&2, Cli.Item>,
@@ -14494,7 +14555,7 @@ def mi_c(c: Bool, +info: Cli.ArgInfo, +tail: List<&2, Cli.Item>,
     case True{}:
       %some_inj(info, r, er) :
         {Cli.arg_required_missing(_, fields) == False{} : Bool}
-      ma_off(Cli.arg_required_missing(info, fields), Cli.arg_display(info),
+      ma_off(Cli.arg_required_missing(info, fields), info,
         sapp_nil_left(Cli.missing_arg(info, fields),
           Cli.missing_items(Cli.spec_items(tail), all, fields, done), em))
     case False{}:
@@ -14912,22 +14973,37 @@ def pr(fault: Maybe<&2, Cli.ScanFault>, -path: List<&2, String>,
     case None{}: fact
 
 def pc(fault: Maybe<&2, Cli.ScanFault>, +scope: Cli.Scope,
-    +fields: List<&2, Cli.Field>, events: List<&2, Cli.ScanEvent>,
+    +fields: List<&2, Cli.Field>, order: List<&2, String>,
     external: Maybe<&2, Cli.ExternalArgs>, -c: Cli.Cmd, -id: String,
     -want: Cli.Want,
     fact: {Laws.read_at(Cli.verdict(c, Cli.scope_path(scope), id, want), want,
       Cli.field_values(Cli.field_find(fields, id))) == True{} : Bool}) ->
     Laws.read_parsed(Cli.matches(c, Cli.parse_conflicts(fault, scope, fields,
-      events, external)), id, want):
+      order, external)), id, want):
   match fault:
     case Some{problem}: Unit{}
     case None{}:
-      pr(Cli.require_go(Cli.present_order(events, fields),
+      pr(Cli.require_go(order,
         Cli.scope_arg_items(scope), fields, None{}), Cli.scope_path(scope),
         fields, external, c, id, want, fact)
 
+def prel(related: Bool, +items: List<&2, Cli.SpecItem>, +scope: Cli.Scope,
+    +fields: List<&2, Cli.Field>, events: List<&2, Cli.ScanEvent>,
+    external: Maybe<&2, Cli.ExternalArgs>, -c: Cli.Cmd, -id: String,
+    -want: Cli.Want,
+    fact: {Laws.read_at(Cli.verdict(c, Cli.scope_path(scope), id, want), want,
+      Cli.field_values(Cli.field_find(fields, id))) == True{} : Bool}) ->
+    Laws.read_parsed(Cli.matches(c, Cli.parse_relations(related, items, scope,
+      fields, events, external)), id, want):
+  match related:
+    case False{}: fact
+    case True{}:
+      +order = Cli.present_order(events, fields)
+      pc(Cli.conflict_go(order, Nil{}, items, Cli.exclusive_groups(items),
+        None{}), scope, fields, order, external, c, id, want, fact)
+
 def pm(missing: List<&2, String>, +scope: Cli.Scope,
-    +fields: List<&2, Cli.Field>, +events: List<&2, Cli.ScanEvent>,
+    +fields: List<&2, Cli.Field>, events: List<&2, Cli.ScanEvent>,
     empty: Bool, external: Maybe<&2, Cli.ExternalArgs>, -c: Cli.Cmd,
     -id: String, -want: Cli.Want,
     em: {Cli.scope_missing(scope, fields) == missing : List<&2, String>},
@@ -14938,10 +15014,9 @@ def pm(missing: List<&2, String>, +scope: Cli.Scope,
       events, empty, external)), id, want):
   match missing:
     case Nil{}:
-      pc(Cli.conflict_go(Cli.present_order(events, fields), Nil{},
-        Cli.scope_arg_items(scope),
-        Cli.exclusive_groups(Cli.scope_arg_items(scope)), None{}),
-        scope, fields, events, external, c, id, want, g(em))
+      +items = Cli.scope_arg_items(scope)
+      prel(Cli.has_relations(items, False{}), items, scope, fields, events,
+        external, c, id, want, g(em))
     case head <> tail:
       sum_rej(empty, c, Cli.scope_path(scope), Cli.E06{head <> tail}, id,
         want)

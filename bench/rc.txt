@@ -379,3 +379,40 @@
 #   FID_CLI_RGB_TEXT and FID_CLI_STYLE_CODE 0 0 0: digit_at takes a cell of
 #   "0123456789" and seals a one-char string per digit it passes, only for a
 #   256-color or RGB style.
+#
+# Borrowed scan and resolution paths, against main's build (593f247);
+# bench/main.bend and main.bend give the same per-def diff but for
+# FID_CLI_ARG_CHAR and FID_CLI_UTF8_TAIL 0 0 0 -> gone in main.bend, and the
+# static total 5735 -> 5700 (main.bend 5861 -> 5826). Builds counting
+# executed ops show every kind falling on bench --threads 1 (keeps 4.10M ->
+# 3.57M, takes 11.04M -> 10.49M, seals 13.65M -> 13.21M) and on argbench's
+# large build (keeps 531.6K -> 141.5K, takes 1.21M -> 0.91M, seals 1.38M ->
+# 1.36M):
+# FID_CLI_SCAN_OPEN 76 15 20 -> 63 15 29 and FID_CLI_SCAN_GO 1 4 2 -> 1 4 5:
+#   scan_operand_ok binds next_rest from scope_slot_traits before building
+#   ScanState so the scope is lent, not kept, slots_can_take walks slots
+#   only to count, and scan_state_has_sub lends the state in scan_non_option;
+#   the gone FID_CLI_SCAN_OPERAND 6 0 3 and FID_CLI_SCOPE_CAN_TAKE 0 0 0 are
+#   inlined at their four call sites (three in scan_open, one in scan_go),
+#   bringing their three seals per site while dropping 13 keeps in scan_open
+#   and 6 keeps per operand in scan_operand.
+# FID_CLI_SCAN_VALUE 6 0 9 -> 2 0 9 and the new FID_CLI_FETCH_DASH_ALLOWED
+#   2 6 0 (replacing the gone FID_CLI_FETCH_ALLOWED 3 6 0): scan_value reads
+#   attrs from its ArgInfo pattern instead of keeping the whole ArgInfo for
+#   info_attrs, and scan_fetch tests starts_with_dash before reading the
+#   scope, so a non-dash option value keeps and takes nothing in scan_fetch.
+# FID_CLI_RESOLVE_OPTION 5 1 7 -> 1 6 11, FID_CLI_RESOLVE_POS 11 1 7 ->
+#   3 1 7 and the new FID_CLI_GATHER_VALUES 0 1 4: has_event lends the event
+#   list to skip gather_events on an absent option, gather_count counts in
+#   Nat and gather_values converts once at the end, and resolve_argv_gather
+#   and resolve_pos read attrs from their ArgInfo patterns; the gone
+#   FID_CLI_GATHER_ARG 0 0 0, FID_CLI_GATHER_EVENT 1 0 8,
+#   FID_CLI_GATHER_EVENTS 0 6 0 and FID_CLI_INFO_ENVS 0 0 0 are inlined
+#   here, with 28 -> 23 total across resolve_option and gather_*.
+# FID_CLI_PARSE 14 1 2 -> 31 2 4: the gone FID_CLI_PARSE_BUILT 24 1 2 is
+#   inlined into parse (38 2 4 -> 31 2 4 together), and has_relations skips
+#   present_order, conflict_go and require_go when the scope has no relation
+#   rule. tools/bench.sh: threads=1 170.1 -> 159.5 ms, all cores 42.4 ->
+#   41.4 ms, peak RSS 11.1 -> 11.3 MB, stdout identical; on argbench's build
+#   with 10000 -I pairs and 10000 inputs, threads=1 37.7 -> 34.0 ms, all
+#   cores 37.7 -> 34.2 ms, peak RSS 9.5 MB both.

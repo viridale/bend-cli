@@ -2108,14 +2108,18 @@ def choices_reason(values: List<&2, String>) -> String:
   String.append("expected one of ",
     String.join(quoted_choices(values), ", "))
 
+def choice_reason_if(ok: Bool, values: List<&2, String>) -> Maybe<&2, String>:
+  match ok:
+    case True{}: None{}
+    case False{}: Some{choices_reason(values)}
+
 def choice_reason(found: Maybe<&2, List<&2, String>>,
     value: String) -> Maybe<&2, String>:
   match found:
     case None{}: None{}
     case Some{+values}:
-      Bool.pick(Maybe<&2, String>,
-        List.contains(~String, ~String.eq, values, value),
-        None{}, Some{choices_reason(values)})
+      choice_reason_if(
+        List.contains(~String, ~String.eq, values, value), values)
 
 def reason_from_type(found: Maybe<&2, ValueType>,
     value: String) -> Maybe<&2, String>:
@@ -3048,9 +3052,9 @@ def scan_operand_ok(state: ScanState, token: String) -> ScanState:
   match state:
     case ScanState{+scope, events, resting, +positional_count,
         external, issue}:
-      ScanState{scope, Operand{token} <> events,
-        Bool.or(resting,
-          traits_rest(scope_slot_traits(scope, positional_count))),
+      next_rest = Bool.or(resting,
+        traits_rest(scope_slot_traits(scope, positional_count)))
+      ScanState{scope, Operand{token} <> events, next_rest,
         Nat.add(positional_count, 1n), external, issue}
 
 def scan_operand_case(allowed: Bool, state: ScanState,
@@ -3059,11 +3063,17 @@ def scan_operand_case(allowed: Bool, state: ScanState,
     case True{}: scan_operand_ok(state, token)
     case False{}: scan_error(state, E09{token})
 
+def slots_can_take(slots: List<&2, ArgInfo>, count: Nat) -> Bool:
+  match slots count:
+    case Nil{} _: False{}
+    case head <> tail 0n: True{}
+    case head <> tail 1n+rest: slots_can_take(tail, rest)
+
 def scope_can_take(scope: Scope, count: Nat) -> Bool:
   match scope:
     case Scope{path, Spec{keys, args, slots, variadic, subs, has_sub,
         external, needs_sub, version, digit_short, inherit}}:
-      Bool.or(Nat.is_lt(count, List.length(&2, ArgInfo, slots)), variadic)
+      Bool.or(variadic, slots_can_take(slots, count))
 
 def scan_operand(state: ScanState, token: String) -> ScanState:
   match state:
@@ -3159,9 +3169,12 @@ def scan_value_result(found: Maybe<&2, Bad>, state: ScanState,
     case Some{Bad{bad, why}}:
       scan_error(state, E04{arg_display(info), bad, why})
 
-def scan_value(state: ScanState, +info: ArgInfo,
+def scan_value(state: ScanState, info: ArgInfo,
     +value: String) -> ScanState:
-  scan_value_result(value_bad(info_attrs(info), value), state, info, value)
+  match info:
+    case ArgInfo{id, usage, short, long, kind, +attrs}:
+      scan_value_result(value_bad(attrs, value), state,
+        ArgInfo{id, usage, short, long, kind, attrs}, value)
 
 def scan_simple_hit(state: ScanState, info: ArgInfo,
     polarity: Bool) -> ScanState:
@@ -3259,10 +3272,23 @@ def scan_state_scope(state: ScanState) -> Scope:
     case ScanState{scope, events, resting, positional_count,
         external, issue}: scope
 
-def scan_fetch(+state: ScanState, +info: ArgInfo,
+def starts_with_dash(s: String) -> Bool:
+  match s:
+    case SCon{Chr{45}, tail}: True{}
+    case _: False{}
+
+def scan_fetch_case(dash: Bool, +state: ScanState, +info: ArgInfo,
     +token: String) -> Mode:
-  scan_fetch_result(fetch_allowed(scan_state_scope(state), info, token),
-    state, info, token)
+  match dash:
+    case False{}: scan_settle(scan_value(state, info, token))
+    case True{}:
+      scan_fetch_result(
+        fetch_dash_allowed(scan_state_scope(state), info, token),
+        state, info, token)
+
+def scan_fetch(state: ScanState, info: ArgInfo,
+    +token: String) -> Mode:
+  scan_fetch_case(starts_with_dash(token), state, info, token)
 
 def bare_value(attrs: List<&2, Item>) -> String:
   match attrs:
@@ -3580,8 +3606,14 @@ def scan_non_option_case(has_sub: Bool, token: String,
     case True{}: scan_non_option_sub(token, state)
     case False{}: scan_settle(scan_operand(state, token))
 
+def scan_state_has_sub(state: ScanState) -> Bool:
+  match state:
+    case ScanState{Scope{path, Spec{keys, args, slots, variadic, subs,
+        has_sub, external, needs_sub, version, digit_short, inherit}},
+        events, resting, positional_count, ext, issue}: has_sub
+
 def scan_non_option(token: String, +state: ScanState) -> Mode:
-  scan_non_option_case(scope_has_sub(scan_state_scope(state)), token, state)
+  scan_non_option_case(scan_state_has_sub(state), token, state)
 
 # Whether a slot that takes hyphen values takes a dash token: no option in
 # scope is named by it. The lookup runs only for such a slot, which a rest()
@@ -3719,13 +3751,13 @@ def scope_needs_sub(scope: Scope) -> Bool:
 def bool_text(value: Bool) -> String:
   Bool.pick(String, value, "true", "false")
 
-def gather_value(gather: Gather, +value: String,
+def gather_value(gather: Gather, value: String,
     many: Bool) -> Gather:
-  match gather:
-    case Gather{seen, values, +count}:
-      Bool.pick(Gather, many,
-        Gather{True{}, value <> values, count},
-        Gather{True{}, [value], count})
+  match gather many:
+    case Gather{seen, values, count} True{}:
+      Gather{True{}, value <> values, count}
+    case Gather{seen, values, count} False{}:
+      Gather{True{}, [value], count}
 
 def gather_flag(gather: Gather, value: Bool) -> Gather:
   match gather:
@@ -3735,8 +3767,7 @@ def gather_flag(gather: Gather, value: Bool) -> Gather:
 def gather_count(gather: Gather) -> Gather:
   match gather:
     case Gather{seen, values, count}:
-      +next = Nat.add(count, 1n)
-      Gather{True{}, [Nat.show(next)], next}
+      Gather{True{}, values, 1n+count}
 
 def kind_many(kind: UsageKind) -> Bool:
   match kind:
@@ -3779,11 +3810,6 @@ def gather_events(events: List<&2, ScanEvent>, +id: String,
     case event <> tail:
       gather_events(tail, id, kind,
         gather_event(event, id, kind, gather))
-
-def gather_arg(events: List<&2, ScanEvent>, info: ArgInfo) -> Gather:
-  match info:
-    case ArgInfo{id, usage, short, long, kind, attrs}:
-      gather_events(events, id, kind, Gather{False{}, [], 0n})
 
 # Each env() name, in order.
 def find_envs(attrs: List<&2, Item>) -> List<&2, String>:
@@ -3867,25 +3893,54 @@ def resolve_env_default(found: Maybe<&2, EnvValue>,
     case Some{env}: resolve_env(info, env)
     case None{}: resolve_default(info_default(info), info)
 
-def info_envs(info: ArgInfo) -> List<&2, String>:
-  match info:
-    case ArgInfo{id, usage, short, long, kind, attrs}:
-      find_envs(attrs)
+def gather_values(kind: UsageKind, values: List<&2, String>,
+    count: Nat) -> List<&2, String>:
+  match kind:
+    case CountKind{}: [Nat.show(count)]
+    case _: List.reverse(&2, String, values)
 
-def resolve_argv_gather(gather: Gather, +info: ArgInfo,
+def resolve_argv_gather(gather: Gather, info: ArgInfo,
     h: Host) -> FieldBuild:
   match gather:
     case Gather{True{}, values, count}:
       match info:
-        case ArgInfo{id, usage, short, long, kind, attrs}:
+        case ArgInfo{id, usage, short, long, +kind, attrs}:
           Built{[Field{id, apply_delim(find_delim(attrs),
-            List.reverse(&2, String, values)), Argv{}}]}
+            gather_values(kind, values, count)), Argv{}}]}
     case Gather{False{}, values, count}:
-      resolve_env_default(host_env(h, info_envs(info)), info)
+      match info:
+        case ArgInfo{id, usage, short, long, kind, +attrs}:
+          resolve_env_default(host_env(h, find_envs(attrs)),
+            ArgInfo{id, usage, short, long, kind, attrs})
 
-def resolve_option(+info: ArgInfo,
-    events: List<&2, ScanEvent>, h: Host) -> FieldBuild:
-  resolve_argv_gather(gather_arg(events, info), info, h)
+def event_for(event: ScanEvent, id: String) -> Bool:
+  match event:
+    case ValueHit{key, value}: same_text(key, id)
+    case FlagHit{key, value}: same_text(key, id)
+    case CountHit{key}: same_text(key, id)
+    case _: False{}
+
+def has_event(events: List<&2, ScanEvent>, +id: String,
+    found: Bool) -> Bool:
+  match events found:
+    case _ True{}: True{}
+    case Nil{} False{}: False{}
+    case event <> tail False{}:
+      has_event(tail, id, event_for(event, id))
+
+def gather_hit(hit: Bool, events: List<&2, ScanEvent>,
+    id: String, kind: UsageKind) -> Gather:
+  match hit:
+    case True{}: gather_events(events, id, kind, Gather{False{}, [], 0n})
+    case False{}: Gather{False{}, [], 0n}
+
+def resolve_option(info: ArgInfo,
+    +events: List<&2, ScanEvent>, h: Host) -> FieldBuild:
+  match info:
+    case ArgInfo{+id, usage, short, long, +kind, attrs}:
+      resolve_argv_gather(
+        gather_hit(has_event(events, id, False{}), events, id, kind),
+        ArgInfo{id, usage, short, long, kind, attrs}, h)
 
 def scope_arg_items(scope: Scope) -> List<&2, SpecItem>:
   match scope:
@@ -3947,15 +4002,16 @@ def pos_valid_result(found: Maybe<&2, Bad>,
         case ArgInfo{id, usage, short, long, kind, attrs}:
           Built{[Field{id, values, Argv{}}]}
 
-def resolve_pos(+info: ArgInfo,
-    +values: List<&2, String>, h: Host) -> FieldBuild:
-  match values:
-    case Nil{}:
-      resolve_env_default(host_env(h, info_envs(info)), info)
-    case head <> tail:
-      +attrs = info_attrs(info)
-      +split = apply_delim(find_delim(attrs), values)
-      pos_valid_result(first_bad(split, attrs), info, split)
+def resolve_pos(info: ArgInfo,
+    values: List<&2, String>, h: Host) -> FieldBuild:
+  match info values:
+    case ArgInfo{id, usage, short, long, kind, +attrs} Nil{}:
+      resolve_env_default(host_env(h, find_envs(attrs)),
+        ArgInfo{id, usage, short, long, kind, attrs})
+    case ArgInfo{id, usage, short, long, kind, +attrs} head <> tail:
+      +split = apply_delim(find_delim(attrs), head <> tail)
+      pos_valid_result(first_bad(split, attrs),
+        ArgInfo{id, usage, short, long, kind, attrs}, split)
 
 def resolve_positions(slots: List<&2, ArgInfo>,
     +tokens: List<&2, String>, +h: Host) -> FieldBuild:
@@ -4049,17 +4105,24 @@ def arg_required_missing(info: ArgInfo,
 def group_display(items: List<&2, Item>, name: String) -> String:
   String.concat(["<", String.join(group_usages(items, name), "|"), ">"])
 
+def missing_arg_if(missing: Bool, info: ArgInfo) -> List<&2, String>:
+  match missing:
+    case True{}: [arg_display(info)]
+    case False{}: []
+
 def missing_arg(+info: ArgInfo,
     fields: List<&2, Field>) -> List<&2, String>:
-  Bool.pick(List<&2, String>,
-    arg_required_missing(info, fields),
-    [arg_display(info)], [])
+  missing_arg_if(arg_required_missing(info, fields), info)
+
+def missing_group_if(given: Bool, items: List<&2, SpecItem>,
+    name: String) -> List<&2, String>:
+  match given:
+    case True{}: []
+    case False{}: [spec_group_display(items, name)]
 
 def missing_group(+items: List<&2, SpecItem>,
     fields: List<&2, Field>, +name: String) -> List<&2, String>:
-  Bool.pick(List<&2, String>,
-    group_given(items, fields, name), [],
-    [spec_group_display(items, name)])
+  missing_group_if(group_given(items, fields, name), items, name)
 
 # A group's display the first time a need_one rule names it.
 def missing_once(listed: Bool, items: List<&2, SpecItem>,
@@ -4284,27 +4347,53 @@ def parse_requires(fault: Maybe<&2, ScanFault>,
     case Some{problem}: Rejected{path, problem}
     case None{}: Accepted{path, fields, external}
 
+def attr_has_relation(attrs: List<&2, Item>) -> Bool:
+  match attrs:
+    case Nil{}: False{}
+    case Conflicts{ids} <> tail: True{}
+    case Requires{ids} <> tail: True{}
+    case head <> tail: attr_has_relation(tail)
+
+def has_relations(items: List<&2, SpecItem>, found: Bool) -> Bool:
+  match items found:
+    case _ True{}: True{}
+    case Nil{} False{}: False{}
+    case SpecArg{ArgInfo{id, usage, short, long, kind, attrs}} <> tail False{}:
+      has_relations(tail, attr_has_relation(attrs))
+    case SpecOther{Exclusive{name}} <> tail False{}: True{}
+    case head <> tail False{}: has_relations(tail, False{})
+
 def parse_conflicts(fault: Maybe<&2, ScanFault>,
     +scope: Scope, +fields: List<&2, Field>,
-    events: List<&2, ScanEvent>,
+    order: List<&2, String>,
     external: Maybe<&2, ExternalArgs>) -> ParseResult:
   match fault:
     case Some{problem}: Rejected{scope_path(scope), problem}
     case None{}:
-      parse_requires(require_go(
-          present_order(events, fields),
+      parse_requires(require_go(order,
           scope_arg_items(scope), fields, None{}),
         scope_path(scope), fields, external)
 
+def parse_relations(related: Bool, +items: List<&2, SpecItem>,
+    scope: Scope, +fields: List<&2, Field>,
+    events: List<&2, ScanEvent>,
+    external: Maybe<&2, ExternalArgs>) -> ParseResult:
+  match related:
+    case False{}: Accepted{scope_path(scope), fields, external}
+    case True{}:
+      +order = present_order(events, fields)
+      parse_conflicts(conflict_go(order,
+          [], items, exclusive_groups(items), None{}),
+        scope, fields, order, external)
+
 def parse_missing(missing: List<&2, String>,
-    +scope: Scope, +fields: List<&2, Field>,
-    +events: List<&2, ScanEvent>,
+    +scope: Scope, fields: List<&2, Field>,
+    events: List<&2, ScanEvent>,
     empty: Bool, external: Maybe<&2, ExternalArgs>) -> ParseResult:
   match missing:
     case Nil{}:
       +items = scope_arg_items(scope)
-      parse_conflicts(conflict_go(present_order(events, fields),
-          [], items, exclusive_groups(items), None{}),
+      parse_relations(has_relations(items, False{}), items,
         scope, fields, events, external)
     case head <> tail:
       Bool.pick(ParseResult, empty, SummaryRequired{},
@@ -4320,13 +4409,15 @@ def parse_built(build: FieldBuild, +scope: Scope,
         scope, fields, events, empty, external)
 
 def parse_no_issue(needs_sub: Bool, +scope: Scope,
-    +events: List<&2, ScanEvent>, +h: Host,
-    +empty: Bool, external: Maybe<&2, ExternalArgs>) -> ParseResult:
-  Bool.pick(ParseResult, needs_sub,
-    Bool.pick(ParseResult, empty, SummaryRequired{},
-      Rejected{scope_path(scope), E10{}}),
-    parse_built(resolve_scope(scope, events, h),
-      scope, events, empty, external))
+    +events: List<&2, ScanEvent>, h: Host,
+    empty: Bool, external: Maybe<&2, ExternalArgs>) -> ParseResult:
+  match needs_sub:
+    case True{}:
+      Bool.pick(ParseResult, empty, SummaryRequired{},
+        Rejected{scope_path(scope), E10{}})
+    case False{}:
+      parse_built(resolve_scope(scope, events, h),
+        scope, events, empty, external)
 
 def parse_issue(issue: Maybe<&2, ScanFault>,
     +scope: Scope, events: List<&2, ScanEvent>,
@@ -8126,16 +8217,35 @@ def utf8_next(ok: Bool, found: Maybe<&2, U32>) -> Maybe<&2, U32>:
     case True{}: found
     case False{}: None{}
 
-# The code point acc continues to through the first more bytes of rest,
-# each a continuation byte (80..BF); None if rest ends first or one is not.
-def utf8_tail(rest: List<&2, U32>, more: Nat, acc: U32) -> Maybe<&2, U32>:
-  match rest more:
-    case Nil{} 0n: Some{acc}
-    case Nil{} 1n+m: None{}
-    case Con{b, t} 0n: Some{acc}
-    case Con{+b, t} 1n+m:
+# The code point acc continues to through 1, 2, or 3 continuation bytes
+# (80..BF) of rest; None if rest ends first or one is not.
+def utf8_cont(rest: List<&2, U32>, acc: U32) -> Maybe<&2, U32>:
+  match rest:
+    case Nil{}: None{}
+    case Con{+b, t}:
       utf8_next(U32.is_lt((b - 128 : U32), 64),
-        utf8_tail(t, m, (acc * 64 + (b - 128) : U32)))
+        Some{(acc * 64 + (b - 128) : U32)})
+
+def utf8_cont2(rest: List<&2, U32>, acc: U32) -> Maybe<&2, U32>:
+  match rest:
+    case Nil{}: None{}
+    case Con{+b, t}:
+      utf8_next(U32.is_lt((b - 128 : U32), 64),
+        utf8_cont(t, (acc * 64 + (b - 128) : U32)))
+
+def utf8_cont3(rest: List<&2, U32>, acc: U32) -> Maybe<&2, U32>:
+  match rest:
+    case Nil{}: None{}
+    case Con{+b, t}:
+      utf8_next(U32.is_lt((b - 128 : U32), 64),
+        utf8_cont2(t, (acc * 64 + (b - 128) : U32)))
+
+def utf8_tail(more: Nat, rest: List<&2, U32>, acc: U32) -> Maybe<&2, U32>:
+  match more:
+    case 0n: Some{acc}
+    case 1n: utf8_cont(rest, acc)
+    case 2n: utf8_cont2(rest, acc)
+    case 3n+m: utf8_cont3(rest, acc)
 
 # A decoded code point, if it is a Unicode scalar at least least.
 def utf8_scalar(found: Maybe<&2, U32>, least: U32) -> Maybe<&2, U32>:
@@ -8164,7 +8274,7 @@ def arg_seq(lead: Utf8Lead, b: U32, rest: List<&2, U32>) -> ArgChar:
   match lead:
     case NotLead{}: ArgChar{byte_escape(b), 0n}
     case Utf8Lead{+more, bits, least}:
-      arg_found(utf8_scalar(utf8_tail(rest, more, bits), least), more, b)
+      arg_found(utf8_scalar(utf8_tail(more, rest, bits), least), more, b)
 
 def arg_char_by(ascii: Bool, +b: U32, rest: List<&2, U32>) -> ArgChar:
   match ascii:
