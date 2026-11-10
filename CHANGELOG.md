@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0.0
 
 ### Added
 
@@ -34,6 +34,10 @@
   before reading it, since the runtime takes about 6 ms to fail the first
   `IO.get_env` on an unset name. `Sys.isatty` and `Sys.columns` load Bun's
   `tty` module only for a character device, sparing its 3.5 ms.
+- Parsing avoids unnecessary copies and list walks in argument scanning
+  and field resolution. The large argbench case with 10,000 `-I` pairs and
+  10,000 inputs falls from 37.7 to 34.0 ms with one thread; output is
+  unchanged (Bend 2.0.39, macOS arm64; `bench/rc.txt`).
 
 ## 0.2.0.0
 
