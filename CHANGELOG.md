@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Bend 2.0.40 or newer is required.
 - `Cli.check` also decodes each path's sample with one argument at a time in
   each of its other states: left out unless it is required or has a default,
   and given each of its `Cli.one_of` values, both states of a negatable flag
