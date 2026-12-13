@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 
-BEND_TOOLS_PIN = '2.0.40'
+BEND_TOOLS_PIN = '2.0.41'
 
 
 def warn_bend_version():

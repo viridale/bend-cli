@@ -125,25 +125,8 @@ def EscFree(s: String) -> Type:
     case SCon{head, tail}:
       {Char.is_eq(head, '\u{1B}') == False{} : Bool} & EscFree(tail)
 
-def starts_empty(s: String) ->
-    {String.starts_with(s, "") == True{} : Bool}:
-  match s:
-    case SNil{}: {==}
-    case SCon{head, tail}: {==}
-
-def starts_if_identity(t: String, b: Bool) ->
-    {String.starts_with.go.if("", t, b) == b : Bool}:
-  match b:
-    case False{}: {==}
-    case True{}: starts_empty(t)
-
-def starts_one(h: Char, t: String) ->
-    {String.starts_with(SCon{h, t}, "\u{1B}")
-      == Char.is_eq(h, '\u{1B}') : Bool}:
-  starts_if_identity(t, Char.is_eq(h, '\u{1B}'))
-
-def contains_if_or(t: String, b: Bool) ->
-    {String.contains.if(t, "\u{1B}", b)
+def contains_step_at(b: Bool, t: String) ->
+    {String.contains.if(t, "\u{1B}", String.contains.pre("", t, b))
       == Bool.or(b, String.contains(t, "\u{1B}")) : Bool}:
   match b:
     case False{}: {==}
@@ -153,15 +136,7 @@ def contains_step(+h: Char, +t: String) ->
     {String.contains(SCon{h, t}, "\u{1B}")
       == Bool.or(Char.is_eq(h, '\u{1B}'),
         String.contains(t, "\u{1B}")) : Bool}:
-  Equal.trans(Bool,
-    String.contains(SCon{h, t}, "\u{1B}"),
-    String.contains.if(t, "\u{1B}", Char.is_eq(h, '\u{1B}')),
-    Bool.or(Char.is_eq(h, '\u{1B}'), String.contains(t, "\u{1B}")),
-    Equal.cong(Bool, Bool,
-      b => String.contains.if(t, "\u{1B}", b),
-      String.starts_with(SCon{h, t}, "\u{1B}"),
-      Char.is_eq(h, '\u{1B}'), starts_one(h, t)),
-    contains_if_or(t, Char.is_eq(h, '\u{1B}')))
+  contains_step_at(Char.is_eq(h, '\u{1B}'), t)
 
 def bool_disc(b: Bool) -> Data:
   match b:
@@ -2350,8 +2325,7 @@ def word_cmp_refl(n: Nat, w: Word(n)) -> {EQ{} == Word.cmp(n, w, w) : Cmp}:
           %word_cmp_refl(p, t) : {EQ{} == Word.cmp.fin(b, b, _) : Cmp}
           bool_cmp_refl(b)
 
-def string_order_refl(s: String) ->
-    {EQ{} == String.order.go(s, s, EQ{}) : Cmp}:
+def string_eq_refl(s: String) -> {String.eq(s, s) == True{} : Bool}:
   match s:
     case SNil{}: {==}
     case SCon{h, t}:
@@ -2360,12 +2334,8 @@ def string_order_refl(s: String) ->
           match x:
             case U32{w}:
               %word_cmp_refl(32n, w) :
-                {EQ{} == String.order.go(t, t, _) : Cmp}
-              string_order_refl(t)
-
-def string_eq_refl(s: String) -> {String.eq(s, s) == True{} : Bool}:
-  %string_order_refl(s) : {Cmp.is_eq(_) == True{} : Bool}
-  {==}
+                {String.eq.go(t, t, Cmp.is_eq(_)) == True{} : Bool}
+              string_eq_refl(t)
 
 def same_take_prefix(xs: List<&2, String>, +ys: List<&2, String>) ->
     {Laws.same_strings(xs, List.take(&2, String,
@@ -2762,8 +2732,8 @@ def contains_cons(+x: String, t: List<&2, String>, +q: String) ->
       == List.contains(~String, ~String.eq, x <> t, q) : Bool}:
   any_if_or(String.eq(x, q), List.contains(~String, ~String.eq, t, q))
 
-# P18 text: String.eq is String.order's result at EQ, which a mismatched
-# char fixes, as it fixes same_go's flag at False.
+# P18 text: String.eq settles heads before tails through String.eq.go, as
+# same_text does through same_go.
 def same_go_false(a: String, b: String) ->
     {Cli.same_go(a, b, False{}) == False{} : Bool}:
   match a b:
@@ -2772,38 +2742,12 @@ def same_go_false(a: String, b: String) ->
     case SCon{h, t} SNil{}: {==}
     case SCon{x, xt} SCon{y, yt}: {==}
 
-def order_lt(a: String, b: String) ->
-    {LT{} == String.order.go(a, b, LT{}) : Cmp}:
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
-
-def order_gt(a: String, b: String) ->
-    {GT{} == String.order.go(a, b, GT{}) : Cmp}:
-  match a b:
-    case SNil{} SNil{}: {==}
-    case SNil{} SCon{h, t}: {==}
-    case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{x}, xt} SCon{Chr{y}, yt}: {==}
-
-def text_step(+xt: String, +yt: String, c: Cmp) ->
+def text_step(b: Bool, xt: String, yt: String) ->
     {Cli.same_go(xt, yt, True{}) == String.eq(xt, yt) : Bool} ->
-    {Cli.same_go(xt, yt, Cmp.is_eq(c))
-      == Cmp.is_eq(String.order.go(xt, yt, c)) : Bool}:
-  match c:
-    case LT{}:
-      ih =>
-        %order_lt(xt, yt) :
-          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
-        same_go_false(xt, yt)
-    case EQ{}: ih => ih
-    case GT{}:
-      ih =>
-        %order_gt(xt, yt) :
-          {Cli.same_go(xt, yt, False{}) == Cmp.is_eq(_) : Bool}
-        same_go_false(xt, yt)
+    {Cli.same_go(xt, yt, b) == String.eq.go(xt, yt, b) : Bool}:
+  match b:
+    case False{}: ih => same_go_false(xt, yt)
+    case True{}: ih => ih
 
 def same_text_eq(a: String, b: String) ->
     {Cli.same_text(a, b) == String.eq(a, b) : Bool}:
@@ -2811,8 +2755,8 @@ def same_text_eq(a: String, b: String) ->
     case SNil{} SNil{}: {==}
     case SNil{} SCon{h, t}: {==}
     case SCon{h, t} SNil{}: {==}
-    case SCon{Chr{+p}, +xt} SCon{Chr{+q}, +yt}:
-      text_step(xt, yt, U32.cmp(p, q), same_text_eq(xt, yt))
+    case SCon{x, +xt} SCon{y, +yt}:
+      text_step(Char.is_eq(x, y), xt, yt, same_text_eq(xt, yt))
 
 def p9_before(pre: List<&2, String>, q: List<&2, String>,
     +post: List<&2, String>, mode: Cli.Mode,

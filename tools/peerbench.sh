@@ -26,7 +26,7 @@
 # Each run is timed from the shell, so a time includes process start; runs
 # rotate which implementation goes first.
 set -euo pipefail
-BEND_TOOLS_PIN=2.0.40
+BEND_TOOLS_PIN=2.0.41
 # shellcheck source=.bend-version.sh
 source "$(dirname "${BASH_SOURCE[0]}")/.bend-version.sh"
 bend_tools_warn_version "$BEND_TOOLS_PIN" "$(basename "$0")"

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Bend 2.0.41 or newer is required.
+
 ## 0.3.0.0
 
 ### Added
