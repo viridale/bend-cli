@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Purpose: `bend <file> --check-only` with an exact allowlist for known
-#   unsafe/foreign diagnostics, so unexpected defs remain visible.
+#   foreign-effect diagnostics, so unexpected, @unsafe, or stale defs stay visible.
 # Expected output: nothing per clean file, the remaining output of each other
 #   file under a "== <file>" line, then "chk: <n> ok, <m> with errors";
 #   exit 0 when every file is clean, else 1.
@@ -10,23 +10,26 @@
 # (bend PROOF.bend checks those), skipping .git, .claude, tmp and build.
 # Defaults to tools/chk-expected.tsv, with one
 # <repo-relative file><TAB><listed def> per line.
-# Only those exact unsafe/foreign diagnostics are hidden; blank lines and
-# lines beginning with # are ignored.
+# Only those exact foreign-effect diagnostics are hidden (and each listed def
+# for a checked file must appear); blank lines and lines beginning with # are
+# ignored.
 # - "N TODOs found" in a LAWS.bend, when N is its number of laws.
 set -euo pipefail
-BEND_TOOLS_PIN=2.0.41
-# shellcheck source=.bend-version.sh
-source "$(dirname "${BASH_SOURCE[0]}")/.bend-version.sh"
-bend_tools_warn_version "$BEND_TOOLS_PIN" "$(basename "$0")"
 
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+want_bend=$(cat "$root/BEND_VERSION" 2>/dev/null || true)
+have_bend=$(bend version 2>/dev/null | awk '{print $2}' || true)
+if [ -n "$want_bend" ] && [ -n "$have_bend" ] && [ "$have_bend" != "$want_bend" ]; then
+  printf 'chk.sh: repo pins Bend %s; installed Bend is %s\n' "$want_bend" "$have_bend" >&2
+fi
+
 usage() { echo 'usage: tools/chk.sh [-e expected.tsv] [file.bend...]' >&2; exit 2; }
 expected_file=$(dirname "${BASH_SOURCE[0]}")/chk-expected.tsv
 while getopts e: opt; do
   case $opt in e) expected_file=$OPTARG ;; *) usage ;; esac
 done
 shift $((OPTIND - 1))
-declare -A expected_defs=()
+expected_rows=''
 if [ -n "$expected_file" ]; then
   [ -r "$expected_file" ] || { echo "chk: cannot read $expected_file" >&2; exit 2; }
   while IFS=$'\t' read -r path name extra || [ -n "${path:-}${name:-}${extra:-}" ]; do
@@ -35,7 +38,7 @@ if [ -n "$expected_file" ]; then
       echo "chk: expected tab-separated file and def in $expected_file" >&2
       exit 2
     fi
-    expected_defs["$path"$'\t'"$name"]=1
+    expected_rows+="$path"$'\t'"$name"$'\n'
   done <"$expected_file"
 fi
 if [ $# -eq 0 ]; then
@@ -55,6 +58,7 @@ for file in "${files[@]}"; do
   case $file_key in "$root"/*) file_key=${file_key#"$root"/} ;; esac
   out=$(bend "$file" --check-only 2>&1 </dev/null) && rc=0 || rc=$?
   keep=()
+  seen_rows=''
   listing=0 todo_ok=0 suppressed=0
   if [ "$(basename "$file")" = LAWS.bend ]; then
     n=$(LC_ALL=C grep -c '^law ' "$file" || true)
@@ -70,8 +74,11 @@ for file in "${files[@]}"; do
           IFS=, read -r -a names <<<"${line##*: }"
           for name in "${names[@]}"; do
             name=${name# }
-            if [ -n "${expected_defs["$file_key"$'\t'"$name"]:-}" ]; then
+            row="$file_key"$'\t'"$name"
+            if [ "$on" = 'defs that depend on foreign effects' ] &&
+              [[ $'\n'"$expected_rows" == *$'\n'"$row"$'\n'* ]]; then
               suppressed=1
+              seen_rows+="$row"$'\n'
             else
               keep+=("- $name: ${on#defs that }")
             fi
@@ -90,6 +97,13 @@ for file in "${files[@]}"; do
     esac
     keep+=("$line")
   done <<<"$out"
+  while IFS=$'\t' read -r path name; do
+    [ -n "$path" ] && [ "$path" = "$file_key" ] || continue
+    row="$path"$'\t'"$name"
+    if [[ $'\n'"$seen_rows" != *$'\n'"$row"$'\n'* ]]; then
+      keep+=("- $name: expected foreign effect not reported")
+    fi
+  done <<<"$expected_rows"
   if [ "${#keep[@]}" -eq 0 ] && { [ "$rc" = 0 ] || [ "$suppressed" = 1 ]; }; then
     ok=$((ok + 1))
   else

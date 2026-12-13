@@ -39,53 +39,22 @@ jobs:
         id: bend
         run: |
           bend version
+          min="$(cat BEND_VERSION)"
           version="$(bend version | awk '{print $2}')"
-          IFS=. read -r major minor patch <<< "$version"
-          if (( major < 2 || (major == 2 && minor == 0 && patch < 41) )); then
-            echo "Bend 2.0.41 or newer is required" >&2
+          printf '%s\n%s\n' "$min" "$version" | sort -VC || {
+            echo "Bend $min or newer is required" >&2
             exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Each file must print exactly its expected output and exit with its
-      # expected status. run.bend's host effects are foreign, so run.bend
-      # and each file importing it print SOME PROOFS FAIL, exit 1 and list
-      # the defs that rely on them (SPEC F1, G2): run.bend's defs behind the
-      # importer's path to it, then the importer's own. Every other file
-      # prints ALL PROOFS CHECK and the --verdict hint, and exits 0. A
-      # LAWS.bend has a TODO per law, and its PROOF.bend runs under Check
-      # proofs.
-      - name: Check source modules
-        shell: bash
-        run: |
-          run_defs=(Sys.isatty Sys.columns Sys.has_env read_vars host main planned)
-          foreign() {
-            local names=("${run_defs[@]/#/$1}" "${@:2}") list
-            printf -v list '%s, ' "${names[@]}"
-            printf 'SOME PROOFS FAIL\nError: %d defs rely on unsafe or foreign code:\n' "${#names[@]}"
-            printf 'defs that depend on foreign effects: %s\n' "${list%, }"
           }
-          failed=0
-          while IFS= read -r file; do
-            case "$file" in
-              ./run.bend) want="$(foreign '')" code=1 ;;
-              ./main.bend) want="$(foreign run. main)" code=1 ;;
-              ./tests/f32.bend | ./tests/host.bend)
-                want="$(foreign ../run. main)" code=1 ;;
-              ./examples/*/main.bend) want="$(foreign ../../run. main)" code=1 ;;
-              *) want=$'ALL PROOFS CHECK\nUse --verdict for mathematical validity.'
-                 code=0 ;;
-            esac
-            got="$(bend "$file" --check-only 2>&1 </dev/null)" && status=0 || status=$?
-            if [ "$got" = "$want" ] && [ "$status" = "$code" ]; then
-              echo "ok $file"
-            else
-              echo "FAIL $file: expected exit $code, got exit $status; output diff:"
-              diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
-              failed=1
-            fi
-          done < <(find . -name '*.bend' -not -path './tmp/*' \
-            -not -name LAWS.bend -not -name PROOF.bend -print | sort)
-          exit "$failed"
+          grep -q "Bend $min or newer" README.md || {
+            echo "README.md does not match BEND_VERSION ($min)" >&2
+            exit 1
+          }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Checks every non-PROOF .bend file against tools/chk-expected.tsv:
+      # foreign-effect defs must match the allowlist exactly, @unsafe defs and
+      # stale allowlist rows fail, and each LAWS.bend must leave one TODO per law.
+      - name: Check source modules
+        run: tools/chk.sh
       # --verdict builds Bend's proof kernel with Lean once per Bend version
       # and reuses it from ~/.bend/bendtt; the cache saves only on success.
       - name: Restore proof kernel

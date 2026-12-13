@@ -16,22 +16,6 @@ one that does the work, go in the match as well and are named by --skip.
 import argparse
 from pathlib import Path
 import re
-import subprocess
-import sys
-
-
-BEND_TOOLS_PIN = '2.0.41'
-
-
-def warn_bend_version():
-    try:
-        subprocess.run(
-            ['bash', str(Path(__file__).resolve().with_name('.bend-version.sh')),
-             BEND_TOOLS_PIN, Path(__file__).name],
-            check=False,
-        )
-    except OSError as exc:
-        print(f'ctorarms.py: version check unavailable: {exc}', file=sys.stderr)
 
 
 def top_level_fields(text):
@@ -81,7 +65,6 @@ def constructors(source, name):
 
 
 def main():
-    warn_bend_version()
     parser = argparse.ArgumentParser(
         description='Generate one proof match arm per constructor of a Bend type.')
     parser.add_argument('--prefix', default='',

@@ -16,7 +16,7 @@
 - Keep large `Nat` literals out of laws: the checker's `Nat` is unary and it normalizes both sides, so even `{nat_of("100000") == 100000n}` overflows its stack; state the value as `Nat.read`'s answer and prove it through a lemma over an abstract string.
 - Lay out `main.bend`, `LAWS.bend`, and `PROOF.bend` as Bend's demos do: a header comment with purpose, expected output, and run command; laws through an import alias; one proof def per law.
 - Keep decisions in pure functions over `Data` with the IO in a thin shell; match every `Result` and close every handle on every branch. Recurse on the input's structure; `Nat` fuel only where none exists, since fuel blocks universal laws and fails silently.
-- Keep `main.bend`, `@unsafe`, and `.c`/`.js` effects out of LAWS/PROOF's whole import graph: one unused import fails every law ("defs rely on unsafe or foreign code"; by design since bendlang/bend#1558). Such files get no `--check-only` run line; give a new one that reaches `run.bend` its rows in `tools/chk-expected.tsv` and, unless a pattern there already matches it, a case in CI's Check source modules.
+- Keep `main.bend`, `@unsafe`, and `.c`/`.js` effects out of LAWS/PROOF's whole import graph: one unused import fails every law ("defs rely on unsafe or foreign code"; by design since bendlang/bend#1558). Such files get no `--check-only` run line; give a new one that reaches `run.bend` its rows in `tools/chk-expected.tsv` (which CI's Check source modules runs via `tools/chk.sh`).
 - Guard each `io_eff(CID(Name), …)` in a `.c` effect with `#ifdef CID(Name)`: a def the program never reaches has no CID, so the native build fails on it (`sys.c`). JS needs no guard.
 - Define a def above its first caller, put the matched argument first (a later one costs `--verdict` quadratic fuel), and annotate every operator and every `<-` bind; check with `tools/chk.sh f.bend` (`--check-only`, less the foreign-code list expected of files reaching `run.bend`) after each def.
 - `match` heads a def body or `case` arm, on a parameter or pattern variable, scrutinees in parameter order; inside `do`, after a let or `%`, on a call result or destructured pair, or after a match on a later binder, give it its own def.
@@ -39,7 +39,7 @@
 - Test generated shell scripts in real shells at CI's oldest versions; drive bash TAB through a pty (a faked `COMP_WORDS` hid a bug).
 - Build the deployment target; run it with `+RTS --threads 1 -RTS` and with all cores, confirm equal output, and report the speedup.
 - Benchmark with `tools/bench.sh harness.bend args…` (idle `uptime`, a detached main worktree, alternating A/B, median of 5, peak RSS, one thread over all cores) on shallow and deep inputs; `sample <pid>` names the hot `WL_FID_<file>_<def>`. Compare with clap, cobra, argparse and commander by `tools/peerbench.sh` (`-c` checks their agreement only).
-- After changing a tool, run `python3 tests/test_tools.py`. Raise the minimum Bend in one commit: README, CI's version gate, `chk-expected.tsv`'s header, and each tool's `BEND_TOOLS_PIN`; `tests/test_tools.py` keeps the release before the pin on purpose.
+- After changing a tool, run `python3 tests/test_tools.py`. Raise the minimum Bend in one commit: `BEND_VERSION` and `README.md` (CI enforces both).
 - `bend tests/e2e.bend` needs CI's Build step's outputs in `build/` first.
 - Commit straight to `main`; push only when asked, then watch CI until it finishes.
 - Run `bend PROOF.bend --verdict` last; report commands, outputs, and open holes, since a passing proof covers only its stated laws.
