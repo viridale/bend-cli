@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.3.1.0
 
 ### Changed
 
-- Bend 2.0.41 or newer is required.
+- Bend 2.0.41 or newer is required; `PROOF.bend` is updated for Bend 2.0.41
+  Base changes to `String.contains` and `String.eq`. `cli.bend`, `run.bend`,
+  `sys.c`, `sys.js`, and all 302 laws are unchanged from `0.3.0.0`.
+- Consolidated the Bend version gate into `BEND_VERSION` and unified CI's
+  source module checks onto `tools/chk.sh` (dropping `tools/.bend-version.sh`
+  and per-tool version pins).
 
 ## 0.3.0.0
 
